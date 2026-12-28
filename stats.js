@@ -1,7 +1,7 @@
 // Turns MT5 "deals" (single buy/sell records) into finished trades and results.
 (function () {
   const net = d => d.profit + d.commission + d.swap + d.fee;
-    const NAMES = { 0: "Manual", 777101: "Sniper EA", 777202: "Rapid EA", 777303: "Best v3 EA" };
+     const NAMES = { 0: "Manual", 777101: "Sniper EA", 777202: "Rapid EA", 777303: "Best v3 EA", 777404: "Fast Scalper" };
   const REASONS = { 0: "By hand", 1: "Phone app", 2: "Web", 3: "EA", 4: "Stop loss", 5: "Take profit", 6: "Margin call" };
 
   // balance = account balance now. Returns finished trades, oldest first.
