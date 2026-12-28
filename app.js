@@ -8,7 +8,7 @@
   const db = ready ? supabase.createClient(url, cfg.key) : null;
 
   let source = null, demo = false, timer = 0, run = 0;
-  let deals, candles, seq, state, login, first, shown = 30, tf = 60, alertsOn = false, audio, charts, statsKey;
+  let deals, candles, seq, state, login, first, shown = 30, tf = 60, alertsOn = true, audio, charts, statsKey;
 
   // ---------- small helpers ----------
   const local = t => t - new Date(t * 1000).getTimezoneOffset() * 60;          // chart shows local time
@@ -24,10 +24,11 @@
     run++; clearTimeout(timer);
     options($("account"), [], ""); options($("magic"), [["all", "Everything"]], "all");
     $("app").hidden = true; $("login").hidden = false; $("setupNote").hidden = ready;
-    $("loginBtn").disabled = !ready;
+    $("loginBtn").disabled = $("registerBtn").disabled = !ready;
   }
-  function openApp(isDemo) {
+  function openApp(isDemo, user) {
     demo = isDemo;
+    $("who").textContent = demo || !user ? "" : (user.user_metadata && user.user_metadata.name) || user.email || "";
     if (demo) source = Demo();
     else source = async (l, s, t) => {
       const { data, error } = await db.rpc("poll", { p_login: l, p_seq: s, p_t: t });
@@ -36,8 +37,8 @@
     };
     $("login").hidden = true; $("app").hidden = false;
     $("sampleBanner").hidden = !demo; $("connectBtn").hidden = demo; $("exitBtn").textContent = demo ? "Leave sample" : "Log out";
-    $("feed").replaceChildren(el("li", "New trades will appear here.", "muted"));
     if (!charts) makeCharts();
+    showAlertState();
     reset(null);
   }
   function reset(l) {
@@ -45,6 +46,10 @@
     deals = new Map(); candles = new Map(); seq = 0; state = null; login = l; first = true; statsKey = "";
     // wipe everything on screen, so nobody sees the previous user's or account's numbers
     for (const x of ["tiles", "rows", "positions"]) $(x).replaceChildren();
+    $("feed").replaceChildren(el("li", "New trades will appear here.", "muted"));
+    for (const x of ["hBalance", "hGrowth", "hProfit", "hToday", "ringText"]) $(x).textContent = "–";
+    for (const x of ["hEquity", "hEven"]) $(x).textContent = "";
+    $("hWins").textContent = $("hLosses").textContent = "0"; $("ringVal").setAttribute("stroke-dasharray", "0 100");
     for (const x of ["quote", "tradeCount", "ohlc", "growthRead", "dailyRead"]) $(x).textContent = "";
     $("chartTitle").textContent = "Live chart"; $("moreBtn").hidden = true;
     $("status").className = "pill"; $("status").textContent = "Loading";
@@ -83,6 +88,7 @@
     const loading = first && data.deals.length >= 2000;                       // more history still to come
     if (!first) fresh.filter(d => d.type < 2).sort((a, b) => a.time - b.time).forEach(announce);
     if (loading) return true;
+    if (first) [...deals.values()].filter(d => d.type < 2).sort((a, b) => a.time - b.time).slice(-15).forEach(addToFeed);   // latest trades, without sound
     first = false;
 
     const live = data.age < 20;
@@ -101,19 +107,24 @@
   }
 
   // ---------- alerts ----------
-  function announce(d) {
-    const opening = d.entry === 0, side = d.type === 0 ? "BUY" : "SELL";
-    const p = Stats.net(d);
-    const title = opening ? side + " opened" : (p > 0 ? "Profit " : p < 0 ? "Loss " : "Closed ") + money(p, true);
-    const text = d.volume + " " + d.symbol + " at " + d.price.toFixed(state.digits) + " · " + (opening ? Stats.who(d.magic) : Stats.why(d.reason));
-    const li = el("li"); li.append(el("b", title), el("small", text + " · " + when(d.time)));
+  function describe(d) {
+    const opening = d.entry === 0, p = Stats.net(d);
+    return { opening, p, title: opening ? (d.type === 0 ? "BUY" : "SELL") + " opened" : (p > 0 ? "Profit " : p < 0 ? "Loss " : "Closed ") + money(p, true),
+      text: d.volume + " " + d.symbol + " at " + d.price.toFixed(state.digits) + " · " + (opening ? Stats.who(d.magic) : Stats.why(d.reason)) };
+  }
+  function addToFeed(d) {
+    const a = describe(d), li = el("li", null, a.opening ? "open" : a.p > 0 ? "win" : a.p < 0 ? "lose" : "");
+    li.append(el("b", a.title), el("small", a.text + " · " + when(d.time)));
     if ($("feed").querySelector(".muted")) $("feed").replaceChildren();
     $("feed").prepend(li); while ($("feed").children.length > 50) $("feed").lastChild.remove();
-    const toast = el("div", null, "toast"); toast.append(el("b", title), el("div", text));
-    $("toasts").append(toast); setTimeout(() => toast.remove(), 7000);
+  }
+  function announce(d) {
+    addToFeed(d);
     if (!alertsOn) return;
-    beep(opening ? 660 : p > 0 ? 880 : 330);
-    try { if (window.Notification && Notification.permission === "granted") new Notification((demo ? "[SAMPLE] " : "") + title, { body: text }); } catch (e) { /* phones: page alert only */ }
+    const a = describe(d), toast = el("div", null, "toast"); toast.append(el("b", a.title), el("div", a.text));
+    $("toasts").append(toast); setTimeout(() => toast.remove(), 7000);
+    beep(a.opening ? 660 : a.p > 0 ? 880 : 330);
+    try { if (permission() === "granted") new Notification((demo ? "[SAMPLE] " : "") + a.title, { body: a.text }); } catch (e) { /* phones: page alert only */ }
   }
   function beep(f) {
     if (!audio) return;
@@ -121,12 +132,31 @@
     o.frequency.value = f; g.gain.setValueAtTime(0.15, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.4);
     o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.4);
   }
-  $("alertsBtn").onclick = async () => {
-    alertsOn = !alertsOn;
-    $("alertsBtn").textContent = alertsOn ? "Alerts are on" : "Turn on alerts"; $("alertsBtn").setAttribute("aria-pressed", alertsOn);
+  // Alerts are on by default and the choice is remembered. Browsers still insist on one "Allow" and one click for sound.
+  const permission = () => window.Notification ? Notification.permission : "none";
+  try { alertsOn = localStorage.getItem("alerts") !== "off"; } catch (e) { /* storage blocked: stay on */ }
+  function wake() {
     if (!alertsOn) return;
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); beep(660);
-    try { if (window.Notification && Notification.permission === "default") await Notification.requestPermission(); } catch (e) { /* not supported */ }
+    try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { /* no sound here */ }
+  }
+  for (const x of ["pointerdown", "keydown"]) addEventListener(x, wake);
+  function showAlertState() {
+    $("alertsBtn").textContent = alertsOn ? "Alerts on" : "Alerts off"; $("alertsBtn").setAttribute("aria-pressed", alertsOn);
+    const p = permission();
+    $("alertNote").hidden = demo || !alertsOn || p === "granted" || p === "none";
+    $("alertNoteBtn").hidden = p === "denied";
+    $("alertNoteText").textContent = p === "denied" ? "Your browser is blocking pop-up alerts. Click the icon beside the web address and allow notifications." : "Allow notifications once, and every trade will pop up on this computer from then on.";
+  }
+  async function askPermission() {
+    try { if (permission() === "default") await Notification.requestPermission(); } catch (e) { /* not supported */ }
+    showAlertState();
+  }
+  $("alertNoteBtn").onclick = askPermission;
+  $("alertsBtn").onclick = () => {
+    alertsOn = !alertsOn;
+    try { localStorage.setItem("alerts", alertsOn ? "on" : "off"); } catch (e) { /* not remembered */ }
+    showAlertState();
+    if (alertsOn) { wake(); beep(660); askPermission(); }
   };
 
   // ---------- charts ----------
@@ -210,8 +240,8 @@
   }
   function drawStats() {
     const key = [seq, deals.size, state.balance, $("period").value, $("magic").value, shown, new Date().getDate()].join();
-    const equity = "Equity " + money(state.equity);
-    if (key === statsKey) return void ($("tiles").lastChild.lastChild.textContent = equity);
+    $("hEquity").textContent = "Equity " + money(state.equity);
+    if (key === statsKey) return;
     statsKey = key;
     const magics = [...new Set([...deals.values()].filter(d => d.type < 2 && d.entry === 0).map(d => d.magic))].sort((a, b) => a - b);
     const chosen = $("magic").value;
@@ -219,15 +249,20 @@
     if (!$("magic").value) $("magic").value = "all";
     const list = filtered(), s = Stats.summary(list);
     const tile = (name, value, note, cls) => { const d = el("div", null, "tile"); d.append(el("span", name), el("b", value, cls)); if (note) d.append(el("small", note)); return d; };
+    const put = (id, text, v) => { $(id).textContent = text; $(id).className = v == null ? "" : tone(v); };
+    $("hBalance").textContent = money(state.balance);
+    put("hGrowth", s.growth == null ? "–" : pct(s.growth), s.growth); put("hProfit", money(s.profit, true), s.profit);
+    const midnight = new Date().setHours(0, 0, 0, 0), by = $("magic").value;
+    const today = Stats.trades(deals.values(), state.balance).filter(t => t.close >= midnight && (by === "all" || String(t.magic) === by)).reduce((x, t) => x + t.pnl, 0);
+    put("hToday", money(today, true), today);
+    $("ringVal").setAttribute("stroke-dasharray", (s.winRate || 0) + " 100"); $("ringText").textContent = s.winRate == null ? "–" : s.winRate.toFixed(1) + "%";
+    $("hWins").textContent = s.win; $("hLosses").textContent = s.loss; $("hEven").textContent = s.even ? s.even + " break-even" : "";
+    const best = list.length ? Math.max(...list.map(t => t.pnl)) : null, worst = list.length ? Math.min(...list.map(t => t.pnl)) : null;
     $("tiles").replaceChildren(
-      tile("Trades finished", s.total, s.even ? s.even + " break-even" : ""),
-      tile("Winning trades", s.win), tile("Losing trades", s.loss),
-      tile("Win rate", s.winRate == null ? "–" : s.winRate.toFixed(1) + "%"),
-      tile("Net profit", money(s.profit, true).replace(/ \S*$/, ""), state.currency + ", after fees", tone(s.profit)),
-      tile("Growth", s.growth == null ? "–" : pct(s.growth), "deposits not counted", tone(s.growth)),
-      tile("Biggest drop", s.total ? s.drawdown.toFixed(2) + "%" : "–", "from a high point"),
+      tile("Trades finished", s.total),
       tile("Profit factor", s.factor == null ? "–" : s.factor.toFixed(2), "above 1 makes money"),
-      tile("Balance", money(state.balance).replace(/ \S*$/, ""), equity));
+      tile("Biggest drop", s.total ? s.drawdown.toFixed(2) + "%" : "–", "from a high point"),
+      tile("Best and worst trade", best == null ? "–" : money(best, true).replace(/ \S*$/, ""), worst == null ? "" : "worst " + money(worst, true)));
 
     let last = 0;
     const line = s.curve.map(p => ({ time: last = Math.max(last + 1, local(Math.floor(p.time / 1000))), value: p.value }));
@@ -266,10 +301,44 @@
   $("loginForm").onsubmit = async e => {
     e.preventDefault(); if (!ready) return;
     $("loginBtn").disabled = true; $("loginError").textContent = "";
-    const { error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
+    const { data, error } = await db.auth.signInWithPassword({ email: $("email").value.trim(), password: $("password").value });
     $("loginBtn").disabled = false; $("password").value = "";
-    if (error) $("loginError").textContent = error.message; else openApp(false);
+    if (error) $("loginError").textContent = /not confirmed/i.test(error.message) ? "This email is not confirmed yet. Open the link in the email we sent you." : /invalid login/i.test(error.message) ? "Wrong email or password. New here? Press Register." : error.message;
+    else { openApp(false, data.user); askPermission(); }
   };
+  $("registerForm").onsubmit = async e => {
+    e.preventDefault(); if (!ready) return;
+    const fail = t => { $("registerError").textContent = t; };
+    fail(""); $("registerOk").textContent = "";
+    const name = $("rName").value.trim(), phone = $("rPhone").value.replace(/[\s().-]/g, "");
+    if (name.length < 2) return fail("Please type your full name.");
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) return fail("Please type the phone number with its country code, such as +91 98765 43210.");
+    $("registerBtn").disabled = true;
+    const { data, error } = await db.auth.signUp({ email: $("rEmail").value.trim(), password: $("rPassword").value,
+      options: { data: { name, phone }, emailRedirectTo: location.origin + location.pathname } });
+    $("registerBtn").disabled = false;
+    if (error) return fail(/signups not allowed|signup.*disabled/i.test(error.message) ? "Registration is closed. Ask the site owner to turn it on." : error.message);
+    $("rPassword").value = "";
+    if (data.user && data.user.identities && !data.user.identities.length) return fail("This email already has an account. Press Log in.");
+    if (data.session) { $("registerForm").reset(); openApp(false, data.user); askPermission(); }
+    else $("registerOk").textContent = "Account created. Open the link in the email we sent you, then log in.";
+  };
+  $("authTabs").onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    [...$("authTabs").children].forEach(x => x.setAttribute("aria-pressed", x === b));
+    $("loginForm").hidden = b.dataset.tab !== "login"; $("registerForm").hidden = b.dataset.tab !== "register";
+  };
+  // Drawing on the login page: made-up candles, decoration only.
+  {
+    const ns = "http://www.w3.org/2000/svg", moves = [-22, 14, -30, -18, 26, -34, -12, 20, -38, -16, 24, -28, -40, 18, -26, -20];
+    let y = 330;
+    moves.forEach((m, i) => {
+      const x = 30 + i * 36, up = m < 0, top = Math.min(y, y + m), g = document.createElementNS(ns, "g");
+      const add = (n, at) => { const q = document.createElementNS(ns, n); for (const k in at) q.setAttribute(k, at[k]); g.append(q); };
+      add("line", { x1: x + 11, x2: x + 11, y1: top - 14, y2: top + Math.abs(m) + 14 }); add("rect", { x, y: top, width: 22, height: Math.abs(m), rx: 3 });
+      g.setAttribute("class", up ? "up" : "down"); $("scene").append(g); y += m;
+    });
+  }
   $("connectBtn").onclick = () => { $("cUrl").value = url; $("cKey").value = cfg.key; $("cSender").value = ""; $("cError").textContent = ""; $("connect").showModal(); };
   $("closeConnect").onclick = () => $("connect").close();
   $("connect").addEventListener("close", () => { $("cSender").value = ""; });
@@ -281,7 +350,7 @@
 
   if (!db) showLogin();
   else {
-    db.auth.getSession().then(({ data }) => data.session ? openApp(false) : showLogin());
+    db.auth.getSession().then(({ data }) => data.session ? openApp(false, data.session.user) : showLogin());
     db.auth.onAuthStateChange(ev => { if (ev === "SIGNED_OUT" && !demo) showLogin(); });
   }
 })();

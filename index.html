@@ -5,33 +5,54 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
 <title>Gold Trade Tracker</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <section id="login" class="login" hidden>
-  <form id="loginForm" class="card">
-    <h1>Gold Trade Tracker</h1>
-    <p class="muted">Live view of automatic trades made by an MT5 expert advisor.</p>
+  <div class="art" aria-hidden="true">
+    <div class="brand"><svg class="logo" viewBox="0 0 24 24"><path d="M6 4v16M12 2v16M18 7v14"/><rect x="4" y="8" width="4" height="8" rx="1"/><rect x="10" y="5" width="4" height="9" rx="1"/><rect x="16" y="10" width="4" height="7" rx="1"/></svg>Gold Trade Tracker</div>
+    <svg class="scene" id="scene" viewBox="0 0 600 420" preserveAspectRatio="xMidYMid slice"></svg>
+    <div class="pitch"><h2>Every trade your robot makes, live.</h2><p>Chart, results and alerts from MetaTrader 5 in one place.</p></div>
+  </div>
+  <div class="forms">
+    <div class="seg wide" id="authTabs"><button type="button" data-tab="login" aria-pressed="true">Log in</button><button type="button" data-tab="register" aria-pressed="false">Register</button></div>
     <div id="setupNote" class="note" hidden>The database is not connected yet. Fill in <b>config.js</b>, or open the sample data below.</div>
-    <label>Email<input id="email" type="email" autocomplete="username" required></label>
-    <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
-    <p id="loginError" class="error" role="alert"></p>
-    <button class="primary" id="loginBtn">Log in</button>
+    <form id="loginForm">
+      <h1>Welcome back</h1>
+      <label>Email<input id="email" type="email" autocomplete="username" required></label>
+      <label>Password<input id="password" type="password" autocomplete="current-password" required></label>
+      <p id="loginError" class="error" role="alert"></p>
+      <button class="primary" id="loginBtn">Log in</button>
+    </form>
+    <form id="registerForm" hidden>
+      <h1>Create your account</h1>
+      <label>Full name<input id="rName" autocomplete="name" maxlength="80" required></label>
+      <label>Email<input id="rEmail" type="email" autocomplete="email" required></label>
+      <label>Phone number, with country code<input id="rPhone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required></label>
+      <label>Password, at least 8 characters<input id="rPassword" type="password" autocomplete="new-password" minlength="8" required></label>
+      <label class="check"><input id="rAgree" type="checkbox" required><span>I agree that this site stores my name, email and phone number for my account.</span></label>
+      <p id="registerError" class="error" role="alert"></p>
+      <p id="registerOk" class="good" role="status"></p>
+      <button class="primary" id="registerBtn">Create account</button>
+    </form>
     <button type="button" id="demoBtn">Look around with sample data</button>
-  </form>
+  </div>
 </section>
 
 <main id="app" hidden>
   <header>
-    <h1>Gold Trade Tracker</h1>
+    <h1 class="brand"><svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M12 2v16M18 7v14"/><rect x="4" y="8" width="4" height="8" rx="1"/><rect x="10" y="5" width="4" height="9" rx="1"/><rect x="16" y="10" width="4" height="7" rx="1"/></svg>Gold Trade Tracker</h1>
     <span id="status" class="pill" role="status">Loading</span>
     <span class="grow"></span>
-    <button id="alertsBtn" aria-pressed="false">Turn on alerts</button>
+    <span id="who" class="who"></span>
+    <button id="alertsBtn" aria-pressed="true">Alerts on</button>
     <button id="connectBtn">Connect MT5</button>
     <button id="exitBtn">Log out</button>
   </header>
   <div id="sampleBanner" class="sample" hidden>SAMPLE DATA. These prices and trades are made up to show how the site works. They are not real trades.</div>
   <div id="problem" class="note" role="alert" hidden></div>
+
+  <div id="alertNote" class="note soft" hidden><span id="alertNoteText"></span> <button id="alertNoteBtn">Allow notifications</button></div>
 
   <section class="filters" aria-label="Filters">
     <label>Account<select id="account"></select></label>
@@ -41,7 +62,13 @@
     <label>Trades by<select id="magic"><option value="all">Everything</option></select></label>
   </section>
 
-  <section class="tiles" id="tiles" aria-label="Results"></section>
+  <section class="hero" aria-label="Summary">
+    <div class="card gold"><span class="cap">Balance</span><b id="hBalance" class="big">–</b><span id="hEquity" class="cap"></span>
+      <dl><div><dt>Growth</dt><dd id="hGrowth">–</dd></div><div><dt>Net profit</dt><dd id="hProfit">–</dd></div><div><dt>Today</dt><dd id="hToday">–</dd></div></dl></div>
+    <div class="card ringcard"><svg id="ring" viewBox="0 0 120 120" role="img" aria-label="Win rate"><circle class="track" cx="60" cy="60" r="50"/><circle class="val" id="ringVal" cx="60" cy="60" r="50" pathLength="100" stroke-dasharray="0 100"/><text id="ringText" x="60" y="66" text-anchor="middle">–</text></svg>
+      <div><span class="cap">Win rate</span><p><b id="hWins">0</b> winning</p><p><b id="hLosses">0</b> losing</p><p id="hEven" class="cap"></p></div></div>
+    <div class="tiles" id="tiles"></div>
+  </section>
 
   <section class="split">
     <div class="card">
@@ -82,11 +109,11 @@
   <button id="closeConnect">Close</button>
 </dialog>
 <div id="toasts" aria-live="polite"></div>
-<script src="lightweight-charts.js"></script>
-<script src="supabase.js"></script>
-<script src="config.js"></script>
-<script src="stats.js"></script>
-<script src="demo.js"></script>
-<script src="app.js"></script>
+<script src="lightweight-charts.js?v=2"></script>
+<script src="supabase.js?v=2"></script>
+<script src="config.js?v=2"></script>
+<script src="stats.js?v=2"></script>
+<script src="demo.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
