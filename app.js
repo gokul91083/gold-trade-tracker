@@ -86,7 +86,7 @@
     const fresh = [];
     for (const d of data.deals) { if (!deals.has(d.ticket)) fresh.push(d); deals.set(d.ticket, d); seq = Math.max(seq, d.seq); }
     const loading = first && data.deals.length >= 2000;                       // more history still to come
-    if (!first) fresh.filter(d => d.type < 2).sort((a, b) => a.time - b.time).forEach(announce);
+    if (!first) announce(fresh.filter(d => d.type < 2).sort((a, b) => a.time - b.time));
     if (loading) return true;
     if (first) [...deals.values()].filter(d => d.type < 2).sort((a, b) => a.time - b.time).slice(-15).forEach(addToFeed);   // latest trades, without sound
     first = false;
@@ -118,13 +118,21 @@
     if ($("feed").querySelector(".muted")) $("feed").replaceChildren();
     $("feed").prepend(li); while ($("feed").children.length > 50) $("feed").lastChild.remove();
   }
-  function announce(d) {
-    addToFeed(d);
+  // Trades that arrive together share one alert. Each still gets its own line in the list.
+  function announce(list) {
+    list.forEach(addToFeed);
     if (!alertsOn) return;
-    const a = describe(d), toast = el("div", null, "toast"); toast.append(el("b", a.title), el("div", a.text));
-    $("toasts").append(toast); setTimeout(() => toast.remove(), 7000);
-    beep(a.opening ? 660 : a.p > 0 ? 880 : 330);
-    try { if (permission() === "granted") new Notification((demo ? "[SAMPLE] " : "") + a.title, { body: a.text }); } catch (e) { /* phones: page alert only */ }
+    for (const group of [list.filter(d => d.entry === 0), list.filter(d => d.entry !== 0)]) if (group.length) {
+      const a = describe(group[0]);
+      if (group.length > 1) {
+        a.p = group.reduce((x, d) => x + Stats.net(d), 0);
+        a.title = group.length + (a.opening ? " trades opened" : " trades closed, " + money(a.p, true)); a.text = [...new Set(group.map(d => d.symbol))].join(", ");
+      }
+      const toast = el("div", null, "toast"); toast.append(el("b", a.title), el("div", a.text));
+      $("toasts").append(toast); setTimeout(() => toast.remove(), 7000);
+      beep(a.opening ? 660 : a.p > 0 ? 880 : 330);
+      try { if (permission() === "granted") new Notification((demo ? "[SAMPLE] " : "") + a.title, { body: a.text }); } catch (e) { /* phones: page alert only */ }
+    }
   }
   function beep(f) {
     if (!audio) return;
@@ -163,7 +171,7 @@
   function makeCharts() {
     const L = LightweightCharts, all = [];
     const make = (id, time) => {
-      const c = L.createChart($(id), { autoSize: true, timeScale: { timeVisible: time, rightOffset: time ? 6 : 1, maxBarSpacing: time ? 0 : 28 }, rightPriceScale: { borderVisible: false } });
+      const c = L.createChart($(id), { autoSize: true, timeScale: { timeVisible: time, rightOffset: time ? 6 : 1, maxBarSpacing: time ? 0 : 28 }, rightPriceScale: { borderVisible: false, scaleMargins: id === "chart" ? { top: 0.16, bottom: 0.16 } : { top: 0.12, bottom: 0.1 } } });
       all.push(c); return c;
     };
     const price = make("chart", true), growth = make("growth", true), daily = make("daily", false);
@@ -175,7 +183,7 @@
       lines: [], key: ""
     };
     charts.zero = charts.line.createPriceLine({ price: 0, lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
-    charts.markers = L.createSeriesMarkers(charts.candles, []);
+    charts.markers = L.createSeriesMarkers(charts.candles, [], { autoScale: false });
     const paint = () => {
       const o = { layout: { background: { color: css("--card") }, textColor: css("--ink2") }, grid: { vertLines: { visible: false }, horzLines: { color: css("--line") } }, timeScale: { borderColor: css("--line") } };
       all.forEach(c => c.applyOptions(o));
@@ -208,11 +216,19 @@
 
     const from = Math.min(...candles.keys()) * 1000, marks = [];
     const at = ms => { const s = Math.floor(ms / 1000); return local(s - s % tf); };
-    for (const d of deals.values()) if (d.type < 2 && d.symbol === state.symbol && d.time >= from) {
-      const buy = d.type === 0, p = Stats.net(d);
-      marks.push(d.entry === 0
-        ? { time: at(d.time), position: buy ? "belowBar" : "aboveBar", shape: buy ? "arrowUp" : "arrowDown", color: css("--accent"), text: buy ? "Buy" : "Sell" }
-        : { time: at(d.time), position: buy ? "belowBar" : "aboveBar", shape: "circle", color: css(p >= 0 ? "--up" : "--down"), text: (p > 0 ? "+" : p < 0 ? "−" : "") + Math.abs(p).toFixed(2) });
+    // Trades of one kind within three candles share a marker, so many at once do not pile up over the chart.
+    const groups = [], latest = {};
+    for (const d of [...deals.values()].sort((a, b) => a.time - b.time)) if (d.type < 2 && d.symbol === state.symbol && d.time >= from) {
+      const time = at(d.time), kind = d.entry !== 0 ? "close" : d.type === 0 ? "buy" : "sell";
+      let g = latest[kind];
+      if (!g || time - g.time > 2 * tf) groups.push(g = latest[kind] = { time, kind, n: 0, sum: 0, above: 0 });
+      g.n++; g.sum += Stats.net(d); g.above += d.type === 0 ? -1 : 1;
+    }
+    for (const g of groups) {
+      const p = Math.round(g.sum * 100) / 100, many = g.n > 1;
+      marks.push(g.kind === "close"
+        ? { time: g.time, position: g.above >= 0 ? "aboveBar" : "belowBar", shape: "circle", color: css(p >= 0 ? "--up" : "--down"), text: (many ? g.n + " closed " : "") + (p > 0 ? "+" : p < 0 ? "−" : "") + Math.abs(p).toFixed(2) }
+        : { time: g.time, position: g.kind === "buy" ? "belowBar" : "aboveBar", shape: g.kind === "buy" ? "arrowUp" : "arrowDown", color: css("--accent"), text: (g.kind === "buy" ? "Buy" : "Sell") + (many ? " ×" + g.n : "") });
     }
     charts.markers.setMarkers(marks.sort((a, b) => a.time - b.time));
     charts.lines.forEach(l => charts.candles.removePriceLine(l)); charts.lines = [];
