@@ -54,5 +54,5 @@
     return { total: list.length, win, loss, even, profit: gain - lost, winRate: list.length ? 100 * win / list.length : null,
       factor: lost > 0 ? gain / lost : null, growth: list.length ? (f - 1) * 100 : null, drawdown: dd * 100, curve };
   }
-  window.Stats = { trades, summary, net, who: m => NAMES[m] || "EA " + m, why: r => REASONS[r] || "Other" };
+  window.Stats = { names: Object.keys(NAMES).map(Number), trades, summary, net, who: m => NAMES[m] || "EA " + m, why: r => REASONS[r] || "Other" };
 })();

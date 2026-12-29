@@ -283,7 +283,7 @@
     $("hEquity").textContent = "Equity " + money(state.equity);
     if (key === statsKey) return;
     statsKey = key;
-    const magics = [...new Set([...deals.values()].filter(d => d.type < 2 && d.entry === 0).map(d => d.magic))].sort((a, b) => a - b);
+    const magics = [...new Set([...(Stats.names || []), ...[...deals.values()].filter(d => d.type < 2 && d.entry === 0).map(d => d.magic)])].sort((a, b) => a - b);   // every named bot, even before its first trade
     const chosen = $("magic").value;
     options($("magic"), [["all", "Everything"], ...magics.map(m => [m, Stats.who(m)])], chosen);
     if (!$("magic").value) $("magic").value = "all";
@@ -320,7 +320,7 @@
         .forEach(([v, c]) => tr.append(el("td", v, c)));
       return tr;
     }));
-    if (!rows.length) { const tr = el("tr"), td = el("td", "No finished trades for this choice yet.", "muted"); td.colSpan = 9; tr.append(td); $("rows").append(tr); }
+    if (!rows.length) { const tr = el("tr"), td = el("td", (by === "all" ? "No finished trades" : Stats.who(Number(by)) + " has no finished trades") + ($("period").value === "all" ? " yet." : " in this period."), "muted"); td.colSpan = 9; tr.append(td); $("rows").append(tr); }
     $("moreBtn").hidden = rows.length <= shown;
   }
   $("csvBtn").onclick = () => {
