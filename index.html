@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://*.supabase.co; base-uri 'none'; form-action 'none'">
 <title>Gold Trade Tracker</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <section id="login" class="login" hidden>
@@ -76,7 +76,7 @@
         <span class="seg" id="tf"><button data-tf="60" aria-pressed="true">M1</button><button data-tf="300" aria-pressed="false">M5</button><button data-tf="900" aria-pressed="false">M15</button></span></div>
       <div id="ohlc" class="readout"></div>
       <div id="chart" class="chart tall"></div>
-      <p class="muted small">Arrows mark where trades opened. Circles mark where they closed, with the result. Trades close together share one mark. Times are your local time.</p>
+      <p class="muted small"><b class="buy">▲</b> Buy and <b class="sell">▼</b> Sell at the exact time and price. A dashed line joins where a trade opened and closed. Point at a candle to see its trades. Times are your local time.</p>
     </div>
     <div class="side">
       <div class="card"><h2>Open now</h2><div id="positions"></div></div>
@@ -112,8 +112,8 @@
 <script src="lightweight-charts.js?v=2"></script>
 <script src="supabase.js?v=2"></script>
 <script src="config.js?v=2"></script>
-<script src="stats.js?v=2"></script>
+<script src="stats.js?v=4"></script>
 <script src="demo.js?v=2"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

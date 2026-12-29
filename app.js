@@ -53,7 +53,7 @@
     for (const x of ["quote", "tradeCount", "ohlc", "growthRead", "dailyRead"]) $(x).textContent = "";
     $("chartTitle").textContent = "Live chart"; $("moreBtn").hidden = true;
     $("status").className = "pill"; $("status").textContent = "Loading";
-    charts.lines.forEach(x => charts.candles.removePriceLine(x)); charts.lines = []; charts.markers.setMarkers([]);
+    charts.lines.forEach(x => charts.candles.removePriceLine(x)); charts.lines = []; charts.trades.set([], []);
     charts.key = ""; for (const x of [charts.candles, charts.line, charts.bars]) x.setData([]);
     problem(""); loop(run);
   }
@@ -180,22 +180,51 @@
       candles: price.addSeries(L.CandlestickSeries, { borderVisible: false }),
       line: growth.addSeries(L.LineSeries, { lineWidth: 2, priceLineVisible: false, priceFormat: { type: "custom", formatter: v => v.toFixed(2) + "%", minMove: 0.01 } }),
       bars: daily.addSeries(L.HistogramSeries, { priceLineVisible: false, lastValueVisible: false }),
-      lines: [], key: ""
+      lines: [], notes: new Map(), key: ""
     };
     charts.zero = charts.line.createPriceLine({ price: 0, lineWidth: 1, lineStyle: 2, axisLabelVisible: false });
-    charts.markers = L.createSeriesMarkers(charts.candles, [], { autoScale: false });
+    charts.trades = tradeLayer(); charts.candles.attachPrimitive(charts.trades);
     const paint = () => {
       const o = { layout: { background: { color: css("--card") }, textColor: css("--ink2") }, grid: { vertLines: { visible: false }, horzLines: { color: css("--line") } }, timeScale: { borderColor: css("--line") } };
       all.forEach(c => c.applyOptions(o));
-      charts.candles.applyOptions({ upColor: css("--up"), downColor: css("--down"), wickUpColor: css("--up"), wickDownColor: css("--down") });
+      // The trade chart keeps MT5's own look (black, green outline) in light and dark mode.
+      price.applyOptions({ layout: { background: { color: "#000" }, textColor: "#c9c9c9" }, grid: { vertLines: { visible: true, color: "#3a3a3a", style: 1 }, horzLines: { color: "#3a3a3a", style: 1 } }, timeScale: { borderColor: "#555" } });
+      charts.candles.applyOptions({ upColor: "#000", downColor: "#fff", borderVisible: true, borderUpColor: "#00e000", borderDownColor: "#00e000", wickUpColor: "#00e000", wickDownColor: "#00e000" });
       charts.line.applyOptions({ color: css("--accent") }); charts.zero.applyOptions({ color: css("--ink2") });
       charts.key = statsKey = ""; if (state) { drawChart(); drawStats(); }
     };
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paint); paint();
     const day = t => new Date(t * 1000).toLocaleString([], { timeZone: "UTC", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-    price.subscribeCrosshairMove(p => { const v = p.seriesData.get(charts.candles); $("ohlc").textContent = v ? day(p.time) + "  Open " + v.open + "  High " + v.high + "  Low " + v.low + "  Close " + v.close : ""; });
+    price.subscribeCrosshairMove(p => { const v = p.seriesData.get(charts.candles); $("ohlc").textContent = v ? day(p.time) + "  Open " + v.open + "  High " + v.high + "  Low " + v.low + "  Close " + v.close + (charts.notes.get(p.time) || "") : ""; });
     growth.subscribeCrosshairMove(p => { const v = p.seriesData.get(charts.line); $("growthRead").textContent = v ? day(p.time) + "  " + pct(v.value) : ""; });
     daily.subscribeCrosshairMove(p => { const v = p.seriesData.get(charts.bars); $("dailyRead").textContent = v ? new Date(p.time * 1000).toLocaleDateString([], { timeZone: "UTC", day: "2-digit", month: "short" }) + "  " + money(v.value, true) : ""; });
+  }
+  // Draws the arrows and dashed lines on top of the candles.
+  function tradeLayer() {
+    let arrows = [], links = [], api = null;
+    const draw = target => target.useMediaCoordinateSpace(({ context: g, mediaSize }) => {
+      const x = t => api.chart.timeScale().timeToCoordinate(t), y = p => api.series.priceToCoordinate(p);
+      const colour = buy => css(buy ? "--buy" : "--sell"), size = Math.max(4, Math.min(7, api.chart.timeScale().options().barSpacing * 0.7));
+      g.lineWidth = 1.5; g.setLineDash([4, 3]);
+      for (const [a, b] of links) {
+        const x1 = x(a.time), x2 = x(b.time), y1 = y(a.price), y2 = y(b.price);
+        if (x1 == null || x2 == null || y1 == null || y2 == null || x2 < 0 || x1 > mediaSize.width) continue;
+        g.strokeStyle = colour(a.buy); g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      }
+      g.setLineDash([]); g.lineWidth = 2; g.strokeStyle = "#fff"; g.lineJoin = "round";
+      const seen = new Set();
+      for (const a of arrows) {
+        const cx = x(a.time), cy = y(a.price); if (cx == null || cy == null || cx < -9 || cx > mediaSize.width + 9) continue;
+        const spot = [Math.round(cx), Math.round(cy / 4), a.buy].join(); if (seen.has(spot)) continue; seen.add(spot);   // one arrow per spot
+        const k = a.buy ? size : -size;                                      // the tip touches the exact price
+        g.beginPath(); g.moveTo(cx, cy);
+        for (const [u, v] of [[1, 1], [0.4, 1], [0.4, 2], [-0.4, 2], [-0.4, 1], [-1, 1]]) g.lineTo(cx + u * size, cy + v * k);
+        g.closePath(); g.stroke(); g.fillStyle = colour(a.buy); g.fill();
+      }
+    });
+    const views = [{ zOrder: () => "top", renderer: () => ({ draw }) }];
+    return { attached: p => { api = p; }, detached: () => { api = null; }, updateAllViews() {}, paneViews: () => views,
+      set(a, l) { arrows = a; links = l; if (api) api.requestUpdate(); } };
   }
   function drawChart() {
     const out = [];
@@ -214,27 +243,22 @@
     }
     charts.key = key; charts.count = n;
 
-    const from = Math.min(...candles.keys()) * 1000, marks = [];
-    const at = ms => { const s = Math.floor(ms / 1000); return local(s - s % tf); };
-    // Trades of one kind within three candles share a marker, so many at once do not pile up over the chart.
-    const groups = [], latest = {};
-    for (const d of [...deals.values()].sort((a, b) => a.time - b.time)) if (d.type < 2 && d.symbol === state.symbol && d.time >= from) {
-      const time = at(d.time), kind = d.entry !== 0 ? "close" : d.type === 0 ? "buy" : "sell";
-      let g = latest[kind];
-      if (!g || time - g.time > 2 * tf) groups.push(g = latest[kind] = { time, kind, n: 0, sum: 0, above: 0 });
-      g.n++; g.sum += Stats.net(d); g.above += d.type === 0 ? -1 : 1;
+    // Like MT5: every buy and sell is an arrow at its own minute and price, and a dashed line joins open to close.
+    // A trade whose candle is missing is left out, never moved to another candle.
+    const have = new Set(out.map(b => b.time)), arrows = [], links = [], opened = new Map(), notes = new Map();
+    for (const d of [...deals.values()].sort((a, b) => a.time - b.time || a.ticket - b.ticket)) if (d.type < 2 && d.symbol === state.symbol) {
+      const s = Math.floor(d.time / 1000), time = local(s - s % tf), here = have.has(time), a = { time, price: d.price, buy: d.type === 0 };
+      if (here) { arrows.push(a); notes.set(time, [...(notes.get(time) || []), d]); }
+      if (d.entry === 0) { if (!opened.has(d.pos)) opened.set(d.pos, { ...a, here }); }
+      else { const o = opened.get(d.pos); if (o && o.here && here) links.push([o, a]); }
     }
-    for (const g of groups) {
-      const p = Math.round(g.sum * 100) / 100, many = g.n > 1;
-      marks.push(g.kind === "close"
-        ? { time: g.time, position: g.above >= 0 ? "aboveBar" : "belowBar", shape: "circle", color: css(p >= 0 ? "--up" : "--down"), text: (many ? g.n + " closed " : "") + (p > 0 ? "+" : p < 0 ? "−" : "") + Math.abs(p).toFixed(2) }
-        : { time: g.time, position: g.kind === "buy" ? "belowBar" : "aboveBar", shape: g.kind === "buy" ? "arrowUp" : "arrowDown", color: css("--accent"), text: (g.kind === "buy" ? "Buy" : "Sell") + (many ? " ×" + g.n : "") });
-    }
-    charts.markers.setMarkers(marks.sort((a, b) => a.time - b.time));
+    charts.trades.set(arrows, links);
+    charts.notes = new Map([...notes].map(([t, list]) => [t, "  |  " + list.slice(0, 3).map(d => (d.type === 0 ? "Buy " : "Sell ") + d.price.toFixed(state.digits) + (d.entry === 0 ? "" : " closed " + money(Stats.net(d), true))).join(", ") + (list.length > 3 ? " and " + (list.length - 3) + " more" : "")]));
     charts.lines.forEach(l => charts.candles.removePriceLine(l)); charts.lines = [];
+    const few = state.positions.length < 3;                                   // many open trades: keep the lines, drop the labels
     for (const p of state.positions) if (p.symbol === state.symbol)
-      for (const [v, title, color, style] of [[p.open, p.type ? "Sell" : "Buy", "--accent", 0], [p.sl, "Stop", "--down", 2], [p.tp, "Target", "--up", 2]])
-        if (v > 0) charts.lines.push(charts.candles.createPriceLine({ price: v, title, color: css(color), lineStyle: style, lineWidth: 1 }));
+      for (const [v, title, color, style] of [[p.open, p.type ? "Sell" : "Buy", p.type ? "--sell" : "--buy", 2], [p.sl, "Stop", "--down", 2], [p.tp, "Target", "--up", 2]])
+        if (v > 0) charts.lines.push(charts.candles.createPriceLine({ price: v, title: few ? title : "", axisLabelVisible: few, color: css(color), lineStyle: style, lineWidth: 1 }));
   }
   function drawPositions() {
     const box = $("positions"); box.replaceChildren();

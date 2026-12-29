@@ -1,5 +1,5 @@
-:root{color-scheme:light;--page:#f6f3ec;--card:#fff;--card2:#fbf8f1;--ink:#1d1a14;--ink2:#676055;--line:#e5dfd2;--accent:#8a6100;--gold1:#ffe9a8;--gold2:#f2c447;--onGold:#2b2005;--up:#00a383;--down:#d93a3b;--good:#00705a;--bad:#b92b2c;--warnbg:#fff0cc;--warnink:#5b4200;--shadow:0 1px 2px #1d1a1412,0 8px 24px #1d1a140d}
-@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#12110f;--card:#1c1a17;--card2:#23201c;--ink:#f3efe6;--ink2:#aba396;--line:#35312a;--accent:#eec04f;--gold1:#f6d274;--gold2:#c98f1c;--onGold:#221803;--up:#00a888;--down:#eb6263;--good:#35c9ab;--bad:#f28a8b;--warnbg:#3b2e0b;--warnink:#ffe2a0;--shadow:none}}
+:root{color-scheme:light;--page:#f6f3ec;--card:#fff;--card2:#fbf8f1;--ink:#1d1a14;--ink2:#676055;--line:#e5dfd2;--accent:#8a6100;--gold1:#ffe9a8;--gold2:#f2c447;--onGold:#2b2005;--up:#00a383;--down:#d93a3b;--buy:#1470c4;--sell:#d9381e;--good:#00705a;--bad:#b92b2c;--warnbg:#fff0cc;--warnink:#5b4200;--shadow:0 1px 2px #1d1a1412,0 8px 24px #1d1a140d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#12110f;--card:#1c1a17;--card2:#23201c;--ink:#f3efe6;--ink2:#aba396;--line:#35312a;--accent:#eec04f;--gold1:#f6d274;--gold2:#c98f1c;--onGold:#221803;--up:#00a888;--down:#eb6263;--buy:#3d97ea;--sell:#f0532f;--good:#35c9ab;--bad:#f28a8b;--warnbg:#3b2e0b;--warnink:#ffe2a0;--shadow:none}}
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:var(--page);color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 main{max-width:1360px;margin:auto;padding:0 18px 28px;display:grid;gap:16px}main>*{min-width:0}
@@ -49,3 +49,6 @@ dialog{border:1px solid var(--line);border-radius:16px;background:var(--card);co
 @media(max-width:1080px){.hero{grid-template-columns:1fr 1fr}.hero .tiles{grid-column:1/-1;grid-template-columns:repeat(4,1fr)}}
 @media(max-width:900px){.split,.split.even{grid-template-columns:minmax(0,1fr)}.tall{height:340px}.login{grid-template-columns:1fr;grid-template-rows:auto 1fr}.art{min-height:230px;padding:18px;gap:70px}.pitch{padding:13px 16px}.pitch h2{font-size:21px}.forms{align-content:start}}
 @media(max-width:640px){header{position:static}.hero,.hero .tiles{grid-template-columns:minmax(0,1fr)}.hero .tiles{grid-template-columns:1fr 1fr}.big{font-size:32px}.gold dl{grid-template-columns:1fr 1fr}}
+
+.buy{color:var(--buy)}.sell{color:var(--sell)}
+#chart{border-radius:10px;overflow:hidden}
